@@ -28,6 +28,13 @@
             "type": "bool",
             "default": false,
             "category": "gameplay"
+        },
+        "low-latency": {
+            "name": "Low Latency Mode",
+            "description": "Windows only: raises the Geometry Dash game thread to above-normal scheduling priority. Does not change keyboard polling rate.",
+            "type": "bool",
+            "default": false,
+            "category": "gameplay"
         }
     }
 }
