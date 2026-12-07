@@ -235,7 +235,7 @@ class $modify(MythixPauseLayer, PauseLayer) {
 #endif
 
         if (noclipButton)
-            noclipButton->setPosition({150.f, 104.f});
+            noclipButton->setPosition({150.f, 148.f});
         if (particlesButton)
             particlesButton->setPosition({150.f, 112.f});
 #if defined(_WIN32)
