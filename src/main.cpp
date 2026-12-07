@@ -3,11 +3,49 @@
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/CCParticleSystemQuad.hpp>
 
+#if defined(_WIN32)
+    #define NOMINMAX
+    #include <Windows.h>
+#endif
+
 using namespace geode::prelude;
 
 namespace {
     constexpr char const* NOCLIP_SETTING = "noclip";
     constexpr char const* NO_PARTICLES_SETTING = "no-particles";
+    constexpr char const* LOW_LATENCY_SETTING = "low-latency";
+
+#if defined(_WIN32)
+    // Boost only the game thread's scheduling priority. This cannot change
+    // keyboard firmware polling rate or bypass Windows raw-input delivery.
+    DWORD g_gameThreadId = 0;
+    int g_originalThreadPriority = THREAD_PRIORITY_ERROR_RETURN;
+
+    void applyLowLatencyMode(bool enabled) {
+        const DWORD currentThreadId = GetCurrentThreadId();
+        if (enabled) {
+            if (g_gameThreadId == currentThreadId)
+                return;
+
+            const int currentPriority = GetThreadPriority(GetCurrentThread());
+            if (currentPriority == THREAD_PRIORITY_ERROR_RETURN)
+                return;
+
+            if (SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL)) {
+                g_gameThreadId = currentThreadId;
+                g_originalThreadPriority = currentPriority;
+            }
+            return;
+        }
+
+        if (g_gameThreadId == currentThreadId &&
+            g_originalThreadPriority != THREAD_PRIORITY_ERROR_RETURN) {
+            SetThreadPriority(GetCurrentThread(), g_originalThreadPriority);
+            g_gameThreadId = 0;
+            g_originalThreadPriority = THREAD_PRIORITY_ERROR_RETURN;
+        }
+    }
+#endif
 
     class WrenchIcon : public CCNode {
     public:
@@ -83,6 +121,9 @@ class $modify(MythixPauseLayer, PauseLayer) {
         CCLayerColor* panel = nullptr;
         CCLabelBMFont* noclipLabel = nullptr;
         CCLabelBMFont* particlesLabel = nullptr;
+#if defined(_WIN32)
+        CCLabelBMFont* latencyLabel = nullptr;
+#endif
     };
 
     void refreshNoclipLabel() {
@@ -113,6 +154,23 @@ class $modify(MythixPauseLayer, PauseLayer) {
         refreshParticlesLabel();
     }
 
+#if defined(_WIN32)
+    void refreshLatencyLabel() {
+        if (!m_fields->latencyLabel)
+            return;
+        bool enabled = Mod::get()->getSettingValue<bool>(LOW_LATENCY_SETTING);
+        m_fields->latencyLabel->setString(enabled ? "[X]  LOW LATENCY" : "[ ]  LOW LATENCY");
+        m_fields->latencyLabel->setColor(enabled ? ccc3(255, 125, 55) : ccc3(255, 205, 160));
+    }
+
+    void onToggleLowLatency(CCObject*) {
+        bool enabled = !Mod::get()->getSettingValue<bool>(LOW_LATENCY_SETTING);
+        Mod::get()->setSettingValue<bool>(LOW_LATENCY_SETTING, enabled);
+        applyLowLatencyMode(enabled);
+        refreshLatencyLabel();
+    }
+#endif
+
     void onCloseUtilities(CCObject*) {
         if (m_fields->panel)
             m_fields->panel->setVisible(false);
@@ -122,6 +180,10 @@ class $modify(MythixPauseLayer, PauseLayer) {
         if (m_fields->panel) {
             refreshNoclipLabel();
             refreshParticlesLabel();
+#if defined(_WIN32)
+            applyLowLatencyMode(Mod::get()->getSettingValue<bool>(LOW_LATENCY_SETTING));
+            refreshLatencyLabel();
+#endif
             m_fields->panel->setVisible(true);
         }
     }
@@ -131,13 +193,13 @@ class $modify(MythixPauseLayer, PauseLayer) {
             return;
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
-        auto panel = CCLayerColor::create(ccc4(19, 11, 13, 248), 300.f, 174.f);
+        auto panel = CCLayerColor::create(ccc4(19, 11, 13, 248), 300.f, 210.f);
         if (!panel)
             return;
 
         panel->setPosition({
             (winSize.width - 300.f) / 2.f,
-            (winSize.height - 174.f) / 2.f
+            (winSize.height - 210.f) / 2.f
         });
         panel->setZOrder(10000);
         this->addChild(panel);
@@ -156,6 +218,9 @@ class $modify(MythixPauseLayer, PauseLayer) {
 
         m_fields->noclipLabel = makeToggleLabel("[ ]  NOCLIP");
         m_fields->particlesLabel = makeToggleLabel("[ ]  NO PARTICLES");
+#if defined(_WIN32)
+        m_fields->latencyLabel = makeToggleLabel("[ ]  LOW LATENCY");
+#endif
 
         auto noclipButton = CCMenuItemLabel::create(
             m_fields->noclipLabel, this, menu_selector(MythixPauseLayer::onToggleNoclip)
@@ -163,11 +228,20 @@ class $modify(MythixPauseLayer, PauseLayer) {
         auto particlesButton = CCMenuItemLabel::create(
             m_fields->particlesLabel, this, menu_selector(MythixPauseLayer::onToggleParticles)
         );
+#if defined(_WIN32)
+        auto latencyButton = CCMenuItemLabel::create(
+            m_fields->latencyLabel, this, menu_selector(MythixPauseLayer::onToggleLowLatency)
+        );
+#endif
 
         if (noclipButton)
             noclipButton->setPosition({150.f, 104.f});
         if (particlesButton)
-            particlesButton->setPosition({150.f, 66.f});
+            particlesButton->setPosition({150.f, 112.f});
+#if defined(_WIN32)
+        if (latencyButton)
+            latencyButton->setPosition({150.f, 76.f});
+#endif
 
         auto closeLabel = CCLabelBMFont::create("CLOSE", "bigFont.fnt");
         if (closeLabel) {
@@ -185,12 +259,18 @@ class $modify(MythixPauseLayer, PauseLayer) {
             menu->setPosition({0.f, 0.f});
             if (noclipButton) menu->addChild(noclipButton);
             if (particlesButton) menu->addChild(particlesButton);
+#if defined(_WIN32)
+            if (latencyButton) menu->addChild(latencyButton);
+#endif
             if (closeButton) menu->addChild(closeButton);
             panel->addChild(menu);
         }
 
         refreshNoclipLabel();
         refreshParticlesLabel();
+#if defined(_WIN32)
+        refreshLatencyLabel();
+#endif
         panel->setVisible(false);
     }
 
@@ -199,6 +279,10 @@ class $modify(MythixPauseLayer, PauseLayer) {
         if (m_fields->panel) {
             refreshNoclipLabel();
             refreshParticlesLabel();
+#if defined(_WIN32)
+            applyLowLatencyMode(Mod::get()->getSettingValue<bool>(LOW_LATENCY_SETTING));
+            refreshLatencyLabel();
+#endif
             m_fields->panel->setVisible(true);
         }
     }
