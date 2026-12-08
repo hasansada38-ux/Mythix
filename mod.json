@@ -8,7 +8,7 @@
     },
     "id": "mythixgmd.mythix",
     "name": "Mythix Utilities",
-    "version": "v1.2.0",
+    "version": "v1.2.1",
     "developer": "MythixGMD",
     "description": "Useful Geometry Dash gameplay utilities in the pause menu.",
     "dependencies": {
@@ -31,7 +31,7 @@
         },
         "low-latency": {
             "name": "Low Latency Mode",
-            "description": "Windows only: raises the Geometry Dash game thread to above-normal scheduling priority. Does not change keyboard polling rate.",
+            "description": "Windows only: raises the Geometry Dash game thread to highest normal scheduling priority and restores its original priority when disabled. Does not change keyboard polling rate.",
             "type": "bool",
             "default": false,
             "category": "gameplay"
