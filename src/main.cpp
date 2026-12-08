@@ -16,32 +16,52 @@ namespace {
     constexpr char const* LOW_LATENCY_SETTING = "low-latency";
 
 #if defined(_WIN32)
-    // Boost only the game thread's scheduling priority. This cannot change
-    // keyboard firmware polling rate or bypass Windows raw-input delivery.
-    DWORD g_gameThreadId = 0;
+    // Give GD's main game thread the strongest normal scheduling priority.
+    // This cannot change keyboard firmware polling rate or bypass Windows input delivery.
+    HANDLE g_gameThreadHandle = nullptr;
     int g_originalThreadPriority = THREAD_PRIORITY_ERROR_RETURN;
 
     void applyLowLatencyMode(bool enabled) {
-        const DWORD currentThreadId = GetCurrentThreadId();
         if (enabled) {
-            if (g_gameThreadId == currentThreadId)
+            // Keep the original thread handle so we can restore its priority
+            // even if the toggle callback is later invoked from another thread.
+            if (g_gameThreadHandle)
                 return;
 
-            const int currentPriority = GetThreadPriority(GetCurrentThread());
-            if (currentPriority == THREAD_PRIORITY_ERROR_RETURN)
+            HANDLE threadHandle = nullptr;
+            if (!DuplicateHandle(
+                GetCurrentProcess(),
+                GetCurrentThread(),
+                GetCurrentProcess(),
+                &threadHandle,
+                THREAD_QUERY_INFORMATION | THREAD_SET_INFORMATION,
+                FALSE,
+                0
+            )) {
                 return;
-
-            if (SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL)) {
-                g_gameThreadId = currentThreadId;
-                g_originalThreadPriority = currentPriority;
             }
+
+            const int currentPriority = GetThreadPriority(threadHandle);
+            if (currentPriority == THREAD_PRIORITY_ERROR_RETURN) {
+                CloseHandle(threadHandle);
+                return;
+            }
+
+            if (!SetThreadPriority(threadHandle, THREAD_PRIORITY_HIGHEST)) {
+                CloseHandle(threadHandle);
+                return;
+            }
+
+            g_originalThreadPriority = currentPriority;
+            g_gameThreadHandle = threadHandle;
             return;
         }
 
-        if (g_gameThreadId == currentThreadId &&
-            g_originalThreadPriority != THREAD_PRIORITY_ERROR_RETURN) {
-            SetThreadPriority(GetCurrentThread(), g_originalThreadPriority);
-            g_gameThreadId = 0;
+        // Restore the exact priority captured when the mode was enabled.
+        if (g_gameThreadHandle) {
+            SetThreadPriority(g_gameThreadHandle, g_originalThreadPriority);
+            CloseHandle(g_gameThreadHandle);
+            g_gameThreadHandle = nullptr;
             g_originalThreadPriority = THREAD_PRIORITY_ERROR_RETURN;
         }
     }
