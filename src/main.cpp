@@ -123,6 +123,50 @@ class $modify(MythixPlayLayer, PlayLayer) {
 
         PlayLayer::destroyPlayer(player, object);
     }
+
+#if defined(_WIN32)
+    // Observe frame pacing while Low Latency Mode is enabled. This is
+    // diagnostics only: it does not delay, skip, or modify game frames.
+    void update(float dt) {
+        PlayLayer::update(dt);
+
+        if (!Mod::get()->getSettingValue<bool>(LOW_LATENCY_SETTING))
+            return;
+
+        static float sampleSeconds = 0.f;
+        static double totalFrameTime = 0.0;
+        static float longestFrame = 0.f;
+        static unsigned int frameCount = 0;
+        static unsigned int slowFrames = 0;
+
+        sampleSeconds += dt;
+        totalFrameTime += dt;
+        ++frameCount;
+        if (dt > longestFrame)
+            longestFrame = dt;
+        if (dt > (1.f / 60.f))
+            ++slowFrames;
+
+        if (sampleSeconds >= 5.f) {
+            const double averageMs = frameCount
+                ? (totalFrameTime * 1000.0 / frameCount)
+                : 0.0;
+            log::info(
+                "[Mythix] Low Latency frame diagnostic: avg={:.2f} ms, max={:.2f} ms, frames over 16.67 ms={}/{}",
+                averageMs,
+                longestFrame * 1000.f,
+                slowFrames,
+                frameCount
+            );
+
+            sampleSeconds = 0.f;
+            totalFrameTime = 0.0;
+            longestFrame = 0.f;
+            frameCount = 0;
+            slowFrames = 0;
+        }
+    }
+#endif
 };
 
 // Suppress Cocos particle-system rendering while a level is active.
